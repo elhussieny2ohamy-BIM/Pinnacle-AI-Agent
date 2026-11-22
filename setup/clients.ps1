@@ -22,9 +22,15 @@ function Get-FirstExistingFile {
 }
 
 function Resolve-NodeCommand {
-    $node = Get-Command 'node' -CommandType Application -ErrorAction SilentlyContinue
-    if ($node) { return $node.Source }
-    return 'node'
+    $nodes = @(Get-Command 'node' -CommandType Application -ErrorAction SilentlyContinue |
+        Select-Object -ExpandProperty Source -Unique)
+    if ($nodes.Count -eq 0) { return 'node' }
+    # Prefer the bundled payload node so the offline installer is self-contained,
+    # then fall back to whatever node is on PATH. Return a single path (joining
+    # multiple matches with a space would produce an invalid command).
+    $bundled = $nodes | Where-Object { $_ -ilike '*\payload\node\node.exe' } | Select-Object -First 1
+    if ($bundled) { return $bundled }
+    return $nodes[0]
 }
 
 # Build the canonical MCP server catalog from the real per-user install paths.
@@ -189,7 +195,7 @@ function Merge-JsonMcpServers {
     }
 
     # Safety: only touch a known MCP config or a file that already has mcpServers.
-    $hasMcpKey = ($null -ne $doc) -and ($doc.PSObject.Properties.Name -contains 'mcpServers')
+    $hasMcpKey = ($null -ne $doc) -and ($null -ne $doc.PSObject.Properties['mcpServers'])
     if (-not $hasMcpKey -and -not (Test-KnownMcpConfigPath -Path $Path)) {
         Write-Host "    - skipped (not an MCP config file): $Path" -ForegroundColor Yellow
         return
@@ -202,7 +208,7 @@ function Merge-JsonMcpServers {
     }
     if ($null -eq $doc) { $doc = [pscustomobject]@{} }
 
-    if (-not ($doc.PSObject.Properties.Name -contains 'mcpServers')) {
+    if ($null -eq $doc.PSObject.Properties['mcpServers']) {
         $doc | Add-Member -NotePropertyName 'mcpServers' -NotePropertyValue ([pscustomobject]@{}) -Force
     }
     $mcp = $doc.mcpServers
@@ -221,7 +227,7 @@ function Merge-JsonMcpServers {
             args    = @($entry.args)
             env     = [pscustomobject]$entry.env
         }
-        if ($mcp.PSObject.Properties.Name -contains $name) {
+        if ($null -ne $mcp.PSObject.Properties[$name]) {
             if ($Force) {
                 $mcp.$name = $obj
                 Write-Host "    updated: $name" -ForegroundColor Yellow
@@ -348,7 +354,7 @@ function Install-PinnacleConfig {
     if (Test-Path -LiteralPath $pkgPath -PathType Leaf) {
         try {
             $pkg = Get-Content -LiteralPath $pkgPath -Raw | ConvertFrom-Json
-            if ($pkg.dependencies -and ($pkg.dependencies.PSObject.Properties.Name -contains '@pinnacle/mcp-hub')) {
+            if ($pkg.dependencies -and ($null -ne $pkg.dependencies.PSObject.Properties['@pinnacle/mcp-hub'])) {
                 $hubInstalled = $true
             }
         }
@@ -413,8 +419,16 @@ function Install-DshMcpManagerConfig {
 
     $path = Join-Path $env:USERPROFILE '.dsh\@it-glen\dsh-mcp-manager\mcp.json'
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
-        Write-Host "    mcp-manager config not found - skipping: $path" -ForegroundColor Yellow
-        return
+        if (-not $Force) {
+            Write-Host "    mcp-manager config not found - skipping: $path" -ForegroundColor Yellow
+            return
+        }
+        if ($WhatIf) {
+            Write-Host "    [WhatIf] would create: $path" -ForegroundColor Gray
+            return
+        }
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $path) | Out-Null
+        '{ "version": 1, "servers": [] }' | Set-Content -LiteralPath $path -Encoding UTF8
     }
 
     if ($WhatIf) {
@@ -476,7 +490,7 @@ function Install-DshMcpManagerConfig {
                 $entry.command = [string]$source.command
                 $entry.args = @($argsList)
             }
-            if ($entry.PSObject.Properties.Name -contains 'env') {
+            if ($null -ne $entry.PSObject.Properties['env']) {
                 foreach ($key in $envMap.Keys) {
                     $entry.env | Add-Member -NotePropertyName $key -NotePropertyValue $envMap[$key] -Force
                 }
@@ -525,8 +539,16 @@ function Install-OpenCodeConfig {
     $path = if ($env:OPENCODE_CONFIG) { $env:OPENCODE_CONFIG } else { Join-Path $configDir 'opencode.json' }
 
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
-        Write-Host "    OpenCode config not found - skipping: $path" -ForegroundColor DarkGray
-        return
+        if (-not $Force) {
+            Write-Host "    OpenCode config not found - skipping: $path" -ForegroundColor DarkGray
+            return
+        }
+        if ($WhatIf) {
+            Write-Host "    [WhatIf] would create: $path" -ForegroundColor Gray
+            return
+        }
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $path) | Out-Null
+        '{ "$schema": "https://opencode.ai/config.json", "mcp": {} }' | Set-Content -LiteralPath $path -Encoding UTF8
     }
 
     if ($WhatIf) {
@@ -546,7 +568,7 @@ function Install-OpenCodeConfig {
     Copy-Item -LiteralPath $path -Destination $backup -Force
     Write-Host "    backup: $backup" -ForegroundColor DarkGray
 
-    if (-not ($doc.PSObject.Properties.Name -contains 'mcp') -or $null -eq $doc.mcp) {
+    if ($null -eq $doc.PSObject.Properties['mcp'] -or $null -eq $doc.mcp) {
         $doc | Add-Member -NotePropertyName 'mcp' -NotePropertyValue ([pscustomobject]@{}) -Force
     }
 
@@ -564,7 +586,7 @@ function Install-OpenCodeConfig {
             environment = [pscustomobject]$envMap
         }
 
-        if ($doc.mcp.PSObject.Properties.Name -contains $name) {
+        if ($null -ne $doc.mcp.PSObject.Properties[$name]) {
             if ($Force) { $doc.mcp.$name = $entry; $added++ }
             else { $doc.mcp.$name.enabled = $true }
         }

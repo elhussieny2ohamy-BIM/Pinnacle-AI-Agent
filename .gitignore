@@ -38,6 +38,9 @@ artifacts/
 
 # --- Local release builds ---
 /installer/output/
+/installer/allinone/stage/
+/installer/allinone/payload/
+/installer/allinone/payload.7z
 /PINNACLE-MCP-HUB/dist/
 /PINNACLE-MCP-HUB/sandbox/client-build/lib/
 *.bak_pinnacle_*
