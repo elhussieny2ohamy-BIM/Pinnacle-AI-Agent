@@ -107,49 +107,52 @@ function Clear-Stage([string] $Path) {
 Clear-Stage $Stage
 New-Item -ItemType Directory -Force -Path $Payload, $OutputDir | Out-Null
 
-# --- Agent runtime (pnpm deploy output + the workspace packages it omits) ----
-Write-Step 'Staging the agent runtime (published @deepseek-ai/dsh package)'
-$npmHarness = Join-Path $env:TEMP 'harness-npm\node_modules\@deepseek-ai\dsh'
-if (-not (Test-Path -LiteralPath $npmHarness)) {
-    throw "Published @deepseek-ai/dsh package not found at $npmHarness. Run:\n  npm install --no-audit --no-fund --no-progress @deepseek-ai/dsh@0.2.2-rc.3"
-}
+# --- Agent runtime (local deepseek-harness build - PINNACLE AI AGENT) ----
+Write-Step 'Building deepseek-harness from local source (PINNACLE AI AGENT)'
+$harnessRoot = Join-Path $RepoRoot 'deepseek-harness'
 $harnessTarget = Join-Path $Payload 'harness'
 
-# Copy the @deepseek-ai/dsh package itself.
-Copy-Dir $npmHarness (Join-Path $harnessTarget 'node_modules\@deepseek-ai\dsh')
-
-# Its @deepseek-ai/* dependencies sit alongside it in node_modules; hoist them
-# into the same layout so all relative imports resolve (hoisted style).
-# $depDir is ...\node_modules\@deepseek-ai, whose children are dsh, dsh-app-boot,
-# dsh-base, etc. (the @deepseek-ai/ scope is the parent dir name).
-$depDir = Split-Path -Parent $npmHarness
-Get-ChildItem -LiteralPath $depDir -Directory | ForEach-Object {
-    $target = Join-Path $harnessTarget "node_modules\@deepseek-ai\$($_.Name)"
-    if ($_.Name -eq 'dsh') { return } # already copied above
-    Copy-Dir $_.FullName $target
+if (-not (Test-Path -LiteralPath $harnessRoot)) {
+    throw "deepseek-harness not found at $harnessRoot"
 }
 
-# Top-level deps of the package (commander, js-yaml, node-addon-require-builtin).
-# $depDir is ...\node_modules\@deepseek-ai; its parent is ...\node_modules.
-$topLevelNodeModules = Split-Path -Parent $depDir
-foreach ($dep in @('commander', 'js-yaml', 'node-addon-require-builtin')) {
-    $source = Join-Path $topLevelNodeModules $dep
-    if (Test-Path -LiteralPath $source) {
-        Copy-Dir $source (Join-Path $harnessTarget "node_modules\$dep")
-    }
+# Ensure pnpm dependencies are installed
+if (-not (Test-Path -LiteralPath (Join-Path $harnessRoot 'node_modules'))) {
+    Write-Host "  Running pnpm install in deepseek-harness ..." -ForegroundColor Cyan
+    Push-Location -LiteralPath $harnessRoot
+    & pnpm install --no-frozen-lockfile
+    $installExit = $LASTEXITCODE
+    Pop-Location
+    if ($installExit -ne 0) { throw "pnpm install failed in deepseek-harness" }
 }
 
-# Bin.js shim so `dsh` resolves to the CLI entry point (matches the deploy
-# layout where lib\bin.js is the bootable entry). bin.js imports a sibling
-# bundle, so copy the whole lib/ folder.
-if (-not (Test-Path -LiteralPath (Join-Path $harnessTarget 'lib\bin.js'))) {
-    New-Item -ItemType Directory -Force -Path (Join-Path $harnessTarget 'lib') | Out-Null
-    Get-ChildItem -LiteralPath (Join-Path $harnessTarget 'node_modules\@deepseek-ai\dsh\lib') -File | ForEach-Object {
-        Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $harnessTarget 'lib') -Force
-    }
-    New-Item -ItemType Directory -Force -Path (Join-Path $harnessTarget 'apps\cli\lib') | Out-Null
-    Get-ChildItem -LiteralPath (Join-Path $harnessTarget 'node_modules\@deepseek-ai\dsh\lib') -File | ForEach-Object {
-        Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $harnessTarget 'apps\cli\lib') -Force
+# Build artifacts
+Write-Host "  Running pnpm run build:artifacts ..." -ForegroundColor Cyan
+Push-Location -LiteralPath $harnessRoot
+& pnpm run build:artifacts
+$buildExit = $LASTEXITCODE
+Pop-Location
+if ($buildExit -ne 0) { throw "pnpm run build:artifacts failed in deepseek-harness" }
+
+# Copy built harness output to payload
+New-Item -ItemType Directory -Force -Path $harnessTarget | Out-Null
+
+# Copy the built lib output and CLI entry point
+if (Test-Path -LiteralPath (Join-Path $harnessRoot 'lib')) {
+    Copy-Dir (Join-Path $harnessRoot 'lib') (Join-Path $harnessTarget 'lib')
+}
+
+if (Test-Path -LiteralPath (Join-Path $harnessRoot 'apps\cli\lib')) {
+    Copy-Dir (Join-Path $harnessRoot 'apps\cli\lib') (Join-Path $harnessTarget 'apps\cli\lib')
+}
+
+# Copy workspace package outputs that have built lib/ folders
+$pkgOutput = Join-Path $harnessRoot 'packages'
+if (Test-Path -LiteralPath $pkgOutput) {
+    Get-ChildItem -LiteralPath $pkgOutput -Recurse -Directory | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'lib') } | ForEach-Object {
+        $relPath = $_.FullName.Substring($harnessRoot.Length).TrimStart('\')
+        $targetDir = Join-Path $harnessTarget $relPath 'lib'
+        Copy-Dir (Join-Path $_.FullName 'lib') $targetDir
     }
 }
 
@@ -188,6 +191,17 @@ foreach ($server in $servers) {
     if (-not (Test-Path -LiteralPath $server.Source)) { throw "Server source not found: $($server.Source)" }
     Copy-Dir $server.Source (Join-Path $Payload "servers\$($server.Name)") @() @('unins000.dat', 'unins000.exe', '*.log')
     Write-Host "  [ok] $($server.Name)" -ForegroundColor Green
+}
+
+# --- Installed plugins ---------------------------------------------------------
+Write-Step 'Staging installed plugins'
+$pluginSource = Join-Path $harnessRoot 'plugins'
+if (Test-Path -LiteralPath $pluginSource) {
+    Copy-Dir $pluginSource (Join-Path $Payload 'plugins')
+    Write-Host "  [ok] plugins" -ForegroundColor Green
+}
+else {
+    Write-Host '  - no local plugins folder found in deepseek-harness, skipping' -ForegroundColor Yellow
 }
 
 # --- Host add-ins ------------------------------------------------------------

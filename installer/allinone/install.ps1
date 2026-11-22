@@ -170,6 +170,24 @@ else {
 Record-Step 'Host add-ins' $addinStatus
 
 # -----------------------------------------------------------------------------
+# 3b. Installed plugins (PINNACLE AI AGENT plugins / extensions)
+# -----------------------------------------------------------------------------
+Write-Step 'Installing PINNACLE AI AGENT plugins'
+$pluginStatus = 'skipped'
+$pluginSource = Join-Path $Payload 'plugins'
+if (Test-Path -LiteralPath $pluginSource) {
+    $pluginsDir = Join-Path $env:USERPROFILE '.dsh\plugins'
+    New-Item -ItemType Directory -Force -Path $pluginsDir | Out-Null
+    Copy-Tree $pluginSource $pluginsDir
+    Write-Host "  [ok] plugins -> $pluginsDir" -ForegroundColor Green
+    $pluginStatus = 'ok'
+}
+else {
+    Write-Host '  - no plugins payload found, skipping' -ForegroundColor Yellow
+}
+Record-Step 'Installed plugins' $pluginStatus
+
+# -----------------------------------------------------------------------------
 # 4. PINNACLE hub package + DSH web profile
 # -----------------------------------------------------------------------------
 Write-Step 'Installing PINNACLE hub and web profile'
