@@ -173,15 +173,15 @@ function Install-ServerUv {
     }
 
     if ($WhatIf) {
-        Write-Host "    [WhatIf] would run: uv tool install --python 3.11 --from $($Server.Package) $($Server.EntryPoint)" -ForegroundColor Gray
+        Write-Host "    [WhatIf] would run: uv tool install --upgrade $($Server.Package)" -ForegroundColor Gray
         return
     }
 
     $uv = Get-Command 'uv' -CommandType Application -ErrorAction SilentlyContinue
     if (-not $uv) { throw 'uv is not installed - run the runtime stage first (or install https://astral.sh/uv).' }
 
-    Write-Host "    uv tool install $($Server.Package) ($($Server.EntryPoint)) ..." -ForegroundColor DarkCyan
-    & $uv.Source tool install --upgrade --python 3.11 --from $Server.Package $Server.EntryPoint
+    Write-Host "    uv tool install $($Server.Package) ..." -ForegroundColor DarkCyan
+    & $uv.Source tool install --upgrade $Server.Package
     if ($LASTEXITCODE -ne 0) { throw "uv tool install failed for $($Server.Package) (exit $LASTEXITCODE)" }
 
     if (-not (Test-Path -LiteralPath $exePath -PathType Leaf)) {

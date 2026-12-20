@@ -146,7 +146,7 @@ function Get-VerifyServers {
             Name        = 'autocad-mcp'
             DisplayName = 'AutoCAD'
             Command     = (Join-Path $USER '.local\bin\autocad-mcp.exe')
-            Args        = @('--port', '8080')
+            Args        = @()
             Env         = @{ AUTOCAD_MCP_BACKEND = 'auto'; ALLOWED_PATHS = $docs }
             HostHint    = (Join-Path $ROAM 'Autodesk\ApplicationPlugins\MCPAutoCAD.bundle')
         },
@@ -154,7 +154,7 @@ function Get-VerifyServers {
             Name        = 'rhino-mcp'
             DisplayName = 'Rhino'
             Command     = (Join-Path $USER '.local\bin\rhino-mcp.exe')
-            Args        = @('--transport', 'stdio')
+            Args        = @()
             Env         = @{ RHINO_MCP_TRANSPORT = 'stdio'; RHINO_PORT = '4242' }
             HostHint    = (Join-Path $ROAM 'McNeel\Rhinoceros')
         }
@@ -218,16 +218,21 @@ function Invoke-McpProbe {
     if ($result.PSObject.Properties.Name -contains 'stderr' -and $result.stderr) { $detail = [string]$result.stderr }
     elseif ($result.PSObject.Properties.Name -contains 'error' -and $result.error) { $detail = ($result.error | ConvertTo-Json -Compress -Depth 5) }
 
+    $isOk = ($result.PSObject.Properties.Name -contains 'ok' -and [bool]$result.ok)
+    $stage = if ($result.PSObject.Properties.Name -contains 'stage' -and $result.stage) { [string]$result.stage } else { 'unknown' }
+    $count = if ($result.PSObject.Properties.Name -contains 'toolCount' -and $null -ne $result.toolCount) { [int]$result.toolCount } else { 0 }
+
     return [pscustomobject]@{
-        Ok        = [bool]$result.ok
-        Stage     = [string]$result.stage
-        ToolCount = [int]$result.toolCount
+        Ok        = $isOk
+        Stage     = $stage
+        ToolCount = $count
         Detail    = $detail
     }
 }
 
 function Get-DisabledManagerServers {
-    $path = Join-Path $env:USERPROFILE '.dsh\@it-glen\dsh-mcp-manager\mcp.json'
+    $dshHome = if ([string]::IsNullOrWhiteSpace($env:DSH_HOME)) { Join-Path $env:USERPROFILE '.dsh' } else { $env:DSH_HOME }
+    $path = Join-Path $dshHome '@it-glen\dsh-mcp-manager\mcp.json'
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return @() }
     try {
         $doc = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json

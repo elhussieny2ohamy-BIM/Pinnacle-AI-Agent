@@ -3,7 +3,7 @@
 # Clients stage - configure MCP servers for the three AI agents:
 #   1) Claude Desktop   -> %APPDATA%\Claude\claude_desktop_config.json
 #   2) ChatGPT Desktop  -> %APPDATA%\ChatGPT\config.json (and legacy variants)
-#   3) PINNACLE AI AGENT (dsh) -> ~/.dsh/profiles/web (mcp-manager / hub)
+#   3) PINNACLE AI AGENT -> ~/.dsh/profiles/web (mcp-manager / hub)
 #
 # Design rules:
 #   - Every write is backed up first (<file>.bak_pinnacle_<timestamp>).
@@ -71,7 +71,7 @@ function Get-McpServerCatalog {
 
     $catalog['autocad-mcp'] = [ordered]@{
         command      = $autocad
-        args         = @('--port', '8080')
+        args         = @()
         env          = [ordered]@{
             AUTOCAD_MCP_BACKEND = 'auto'
             ALLOWED_PATHS       = $docs
@@ -92,7 +92,7 @@ function Get-McpServerCatalog {
 
     $catalog['rhino-mcp'] = [ordered]@{
         command      = $rhino
-        args         = @('--transport', 'stdio')
+        args         = @()
         env          = [ordered]@{
             RHINO_MCP_TRANSPORT  = 'stdio'
             RHINO_PORT           = '4242'
@@ -291,7 +291,7 @@ function Get-ChatGptConfigPaths {
 }
 
 # -----------------------------------------------------------------------------
-# PINNACLE AI AGENT (dsh) config
+# PINNACLE AI AGENT config
 # -----------------------------------------------------------------------------
 function Format-YamlScalar {
     param([string] $Value)
@@ -339,9 +339,10 @@ function Install-PinnacleConfig {
         [switch] $WhatIf
     )
 
-    $profileDir = Join-Path $env:USERPROFILE '.dsh\profiles\web'
+    $dshHome = if ([string]::IsNullOrWhiteSpace($env:DSH_HOME)) { Join-Path $env:USERPROFILE '.dsh' } else { $env:DSH_HOME }
+    $profileDir = Join-Path $dshHome 'profiles\web'
     if (-not (Test-Path -LiteralPath $profileDir -PathType Container)) {
-        Write-Host "    PINNACLE (dsh) not installed - skipping" -ForegroundColor Yellow
+        Write-Host "    PINNACLE AI AGENT not installed - skipping" -ForegroundColor Yellow
         return
     }
 
@@ -417,7 +418,8 @@ function Install-DshMcpManagerConfig {
         [switch] $WhatIf
     )
 
-    $path = Join-Path $env:USERPROFILE '.dsh\@it-glen\dsh-mcp-manager\mcp.json'
+    $dshHome = if ([string]::IsNullOrWhiteSpace($env:DSH_HOME)) { Join-Path $env:USERPROFILE '.dsh' } else { $env:DSH_HOME }
+    $path = Join-Path $dshHome '@it-glen\dsh-mcp-manager\mcp.json'
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
         if (-not $Force) {
             Write-Host "    mcp-manager config not found - skipping: $path" -ForegroundColor Yellow
@@ -685,8 +687,8 @@ function Install-Clients {
         }
     }
 
-    # 3) PINNACLE AI AGENT (dsh)
-    Write-Host "`n  PINNACLE AI AGENT (dsh) ..." -ForegroundColor Cyan
+    # 3) PINNACLE AI AGENT
+    Write-Host "`n  PINNACLE AI AGENT ..." -ForegroundColor Cyan
     Install-PinnacleConfig -Servers $available -Force:$ForceClientConfig -WhatIf:$WhatIf
 
     # 4) OpenCode (only if installed; never creates a config from scratch)

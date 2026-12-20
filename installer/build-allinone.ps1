@@ -4,6 +4,7 @@
 # Usage:
 #   .\build-allinone.ps1                 # stage + compress + build the EXE
 #   .\build-allinone.ps1 -SkipCompress   # stage only, keep the payload folder
+#   .\build-allinone.ps1 -SkipBuildCheck # reuse artifacts when the aggregate check is already known broken
 #
 # Output:
 #   installer\output\Pinnacle-AI-Agent-AllInOne.exe
@@ -14,7 +15,8 @@
 # =============================================================================
 [CmdletBinding()]
 param(
-    [switch] $SkipCompress
+    [switch] $SkipCompress,
+    [switch] $SkipBuildCheck
 )
 
 $ErrorActionPreference = 'Stop'
@@ -27,21 +29,24 @@ $Payload = Join-Path $Stage 'payload'
 $OutputDir = Join-Path $Here 'output'
 $OutputExe = Join-Path $OutputDir 'Pinnacle-AI-Agent-AllInOne.exe'
 $SevenZip = Join-Path $Here 'tools\7zip\app\7z.exe'
+$Tar = Join-Path $env:WINDIR 'System32\tar.exe'
+$HarnessRoot = Join-Path $RepoRoot 'deepseek-harness'
+$NodeExe = Join-Path $env:ProgramFiles 'nodejs\node.exe'
+$PnpmScript = Join-Path $HarnessRoot 'node_modules\pnpm\bin\pnpm.cjs'
+$TsxScript = Join-Path $HarnessRoot 'node_modules\tsx\dist\cli.mjs'
+$RuntimeScript = Join-Path $Here 'package-runtime.mts'
 
 function Write-Step([string] $Message) {
     Write-Host ""
     Write-Host "== $Message" -ForegroundColor Cyan
 }
 
-function Copy-Dir([string] $Source, [string] $Destination, [string[]] $ExcludeDirs = @(), [string[]] $ExcludeFiles = @()) {
-    if (-not (Test-Path -LiteralPath $Source)) { throw "Source not found: $Source" }
-    New-Item -ItemType Directory -Force -Path $Destination | Out-Null
-    $arguments = @($Source, $Destination, '/E', '/NFL', '/NDL', '/NJH', '/NJS', '/NP', '/R:1', '/W:1')
-    if ($ExcludeDirs.Count -gt 0) { $arguments += '/XD'; $arguments += $ExcludeDirs }
-    if ($ExcludeFiles.Count -gt 0) { $arguments += '/XF'; $arguments += $ExcludeFiles }
-    & robocopy @arguments | Out-Null
-    if ($LASTEXITCODE -ge 8) { throw "robocopy failed ($LASTEXITCODE): $Source -> $Destination" }
-    $global:LASTEXITCODE = 0
+function Invoke-HarnessNode([string[]] $Arguments) {
+    $label = ($Arguments | Select-Object -First 2) -join ' '
+    & $NodeExe $Arguments
+    if ($LASTEXITCODE -ne 0) {
+        throw "Harness command failed ($LASTEXITCODE): $label"
+    }
 }
 
 Write-Host ""
@@ -58,16 +63,20 @@ function Stop-LingeringProcesses {
         Where-Object {
             $cmd = $_.CommandLine
             $cmd -like '*allinone\stage\payload\node*' -or
+            $cmd -like '*allinone/stage/payload/node*' -or
             $cmd -like '*dsh*web*' -or
-            $cmd -like '*apps\cli\src\bin.ts*'
+            $cmd -like '*apps\cli\src\bin.ts*' -or
+            $cmd -like '*apps/cli/src/bin.ts*' -or
+            $cmd -like '*dsh-computer-use-win-my*'
         } |
         Select-Object ProcessId, CommandLine
-    if ($candidates) {
+    $candidateList = @($candidates)
+    if ($candidateList.Count -gt 0) {
         Write-Host ""
-        Write-Host "  Stopping $($candidates.Count) lingering node/dsh process(es) ..." -ForegroundColor Yellow
-        $candidates | ForEach-Object {
+        Write-Host "  Stopping $($candidateList.Count) lingering node/dsh process(es) ..." -ForegroundColor Yellow
+        $candidateList | ForEach-Object {
             try {
-                Stop-Process -Id $_.ProcessId -Force -ErrorAction Stop | Out-Null
+                & taskkill.exe /PID $_.ProcessId /T /F | Out-Null
                 Write-Host "    stopped PID $($_.ProcessId)" -ForegroundColor DarkGray
             }
             catch {
@@ -80,7 +89,7 @@ function Stop-LingeringProcesses {
 
 Stop-LingeringProcesses
 
-foreach ($required in @($SevenZip, (Join-Path $Here 'tools\7zip\app\7za.exe'))) {
+foreach ($required in @($SevenZip, $Tar, (Join-Path $Here 'tools\7zip\app\7za.exe'))) {
     if (-not (Test-Path -LiteralPath $required)) {
         throw "7-Zip is not available at $required. Run the 7-Zip setup from installer\tools first."
     }
@@ -109,73 +118,75 @@ New-Item -ItemType Directory -Force -Path $Payload, $OutputDir | Out-Null
 
 # --- Agent runtime (local deepseek-harness build - PINNACLE AI AGENT) ----
 Write-Step 'Building deepseek-harness from local source (PINNACLE AI AGENT)'
-$harnessRoot = Join-Path $RepoRoot 'deepseek-harness'
 $harnessTarget = Join-Path $Payload 'harness'
 
-if (-not (Test-Path -LiteralPath $harnessRoot)) {
-    throw "deepseek-harness not found at $harnessRoot"
-}
-
-# Ensure pnpm dependencies are installed
-if (-not (Test-Path -LiteralPath (Join-Path $harnessRoot 'node_modules'))) {
-    Write-Host "  Running pnpm install in deepseek-harness ..." -ForegroundColor Cyan
-    Push-Location -LiteralPath $harnessRoot
-    & pnpm install --no-frozen-lockfile
-    $installExit = $LASTEXITCODE
-    Pop-Location
-    if ($installExit -ne 0) { throw "pnpm install failed in deepseek-harness" }
-}
-
-# Build artifacts
-Write-Host "  Running pnpm run build:artifacts ..." -ForegroundColor Cyan
-Push-Location -LiteralPath $harnessRoot
-& pnpm run build:artifacts
-$buildExit = $LASTEXITCODE
-Pop-Location
-if ($buildExit -ne 0) { throw "pnpm run build:artifacts failed in deepseek-harness" }
-
-# Copy built harness output to payload
-New-Item -ItemType Directory -Force -Path $harnessTarget | Out-Null
-
-# Copy the built lib output and CLI entry point
-if (Test-Path -LiteralPath (Join-Path $harnessRoot 'lib')) {
-    Copy-Dir (Join-Path $harnessRoot 'lib') (Join-Path $harnessTarget 'lib')
-}
-
-if (Test-Path -LiteralPath (Join-Path $harnessRoot 'apps\cli\lib')) {
-    Copy-Dir (Join-Path $harnessRoot 'apps\cli\lib') (Join-Path $harnessTarget 'apps\cli\lib')
-}
-
-# Copy workspace package outputs that have built lib/ folders
-$pkgOutput = Join-Path $harnessRoot 'packages'
-if (Test-Path -LiteralPath $pkgOutput) {
-    Get-ChildItem -LiteralPath $pkgOutput -Recurse -Directory | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'lib') } | ForEach-Object {
-        $relPath = $_.FullName.Substring($harnessRoot.Length).TrimStart('\')
-        $targetDir = Join-Path $harnessTarget $relPath 'lib'
-        Copy-Dir (Join-Path $_.FullName 'lib') $targetDir
+foreach ($required in @($NodeExe, $PnpmScript, $TsxScript, $RuntimeScript)) {
+    if (-not (Test-Path -LiteralPath $required)) {
+        throw "Required build tool not found: $required"
     }
 }
 
-Write-Host "  [ok] harness ($([math]::Round(((Get-ChildItem $harnessTarget -Recurse -File | Measure-Object Length -Sum).Sum / 1MB), 1)) MB)" -ForegroundColor Green
+if (-not (Test-Path -LiteralPath (Join-Path $HarnessRoot 'node_modules'))) {
+    Write-Host "  Running the repository-pinned pnpm install ..." -ForegroundColor Cyan
+    Push-Location -LiteralPath $HarnessRoot
+    try {
+        Invoke-HarnessNode -Arguments @($PnpmScript, 'install', '--no-frozen-lockfile')
+    }
+    finally { Pop-Location }
+}
+
+Push-Location -LiteralPath $HarnessRoot
+try {
+    Write-Host "  Running pnpm run build:artifacts ..." -ForegroundColor Cyan
+    Invoke-HarnessNode -Arguments @($PnpmScript, 'run', 'build:artifacts')
+
+    if ($SkipBuildCheck) {
+        Write-Host "  Skipping build:check by explicit request." -ForegroundColor Yellow
+    }
+    else {
+        Write-Host "  Running pnpm run build:check ..." -ForegroundColor Cyan
+        Invoke-HarnessNode -Arguments @($PnpmScript, 'run', 'build:check')
+    }
+
+    Write-Host "  Deploying the complete production runtime closure ..." -ForegroundColor Cyan
+    $deployPnpmfile = Join-Path $HarnessRoot 'scripts\python-runtime-deploy.pnpmfile.mjs'
+    Invoke-HarnessNode -Arguments @(
+        $PnpmScript,
+        '--filter', 'dsh-python-runtime-closure', 'deploy', '--prod',
+        '--config.allow-unused-patches=true',
+        '--config.node-linker=hoisted',
+        "--config.pnpmfile=$deployPnpmfile",
+        '--config.link-workspace-packages=true',
+        '--config.hoist-workspace-packages=false',
+        $harnessTarget
+    )
+}
+finally { Pop-Location }
+
+Invoke-HarnessNode -Arguments @(
+    $TsxScript, $RuntimeScript, 'harness', $harnessTarget,
+    $env:USERPROFILE, $RepoRoot, $env:TEMP
+)
+$harnessSize = [math]::Round(((Get-ChildItem -LiteralPath $harnessTarget -Recurse -File | Measure-Object Length -Sum).Sum / 1MB), 1)
+Write-Host "  [ok] harness ($harnessSize MB)" -ForegroundColor Green
 
 # --- Node.js runtime ---------------------------------------------------------
 Write-Step 'Staging Node.js'
-Copy-Dir (Join-Path $env:ProgramFiles 'nodejs') (Join-Path $Payload 'node')
+Copy-Item -LiteralPath (Join-Path $env:ProgramFiles 'nodejs') -Destination (Join-Path $Payload 'node') -Recurse -Force -ErrorAction Stop
 Write-Host "  [ok] node" -ForegroundColor Green
 
 # --- Python + wheels ---------------------------------------------------------
 Write-Step 'Staging Python and the offline wheelhouse'
 $pythonSource = Join-Path $env:APPDATA 'uv\python\cpython-3.11.15-windows-x86_64-none'
-Copy-Dir $pythonSource (Join-Path $Payload 'python')
+Copy-Item -LiteralPath $pythonSource -Destination (Join-Path $Payload 'python') -Recurse -Force -ErrorAction Stop
 $wheelSource = Join-Path $Here 'allinone\payload\wheels'
 if (-not (Test-Path -LiteralPath $wheelSource)) { throw "Wheelhouse not found: $wheelSource" }
-Copy-Dir $wheelSource (Join-Path $Payload 'wheels')
+Copy-Item -LiteralPath $wheelSource -Destination (Join-Path $Payload 'wheels') -Recurse -Force -ErrorAction Stop
 foreach ($tool in @('uv.exe', 'uvx.exe')) {
-    $source = Join-Path $env:USERPROFILE ".local\bin\$tool"
-    if (Test-Path -LiteralPath $source) {
-        New-Item -ItemType Directory -Force -Path (Join-Path $Payload 'uv') | Out-Null
-        Copy-Item -LiteralPath $source -Destination (Join-Path $Payload "uv\$tool") -Force
-    }
+    $command = Get-Command $tool -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $command) { throw "Required offline tool not found: $tool" }
+    New-Item -ItemType Directory -Force -Path (Join-Path $Payload 'uv') | Out-Null
+    Copy-Item -LiteralPath $command.Source -Destination (Join-Path $Payload "uv\$tool") -Force
 }
 Write-Host "  [ok] python + wheels + uv" -ForegroundColor Green
 
@@ -189,19 +200,19 @@ $servers = @(
 )
 foreach ($server in $servers) {
     if (-not (Test-Path -LiteralPath $server.Source)) { throw "Server source not found: $($server.Source)" }
-    Copy-Dir $server.Source (Join-Path $Payload "servers\$($server.Name)") @() @('unins000.dat', 'unins000.exe', '*.log')
+    Copy-Item -LiteralPath $server.Source -Destination (Join-Path $Payload "servers\$($server.Name)") -Recurse -Force -ErrorAction Stop
     Write-Host "  [ok] $($server.Name)" -ForegroundColor Green
 }
 
 # --- Installed plugins ---------------------------------------------------------
 Write-Step 'Staging installed plugins'
-$pluginSource = Join-Path $harnessRoot 'plugins'
+$pluginSource = Join-Path $HarnessRoot 'plugins'
 if (Test-Path -LiteralPath $pluginSource) {
-    Copy-Dir $pluginSource (Join-Path $Payload 'plugins')
+    Copy-Item -LiteralPath $pluginSource -Destination (Join-Path $Payload 'plugins') -Recurse -Force -ErrorAction Stop
     Write-Host "  [ok] plugins" -ForegroundColor Green
 }
 else {
-    Write-Host '  - no local plugins folder found in deepseek-harness, skipping' -ForegroundColor Yellow
+    Write-Host '  - active plugins are included in the portable profile closure' -ForegroundColor DarkGray
 }
 
 # --- Host add-ins ------------------------------------------------------------
@@ -210,53 +221,75 @@ $addinSource = Join-Path $RepoRoot 'release-assets\addins'
 if (-not (Test-Path -LiteralPath $addinSource)) {
     throw "Add-in staging folder not found: $addinSource. Run setup\package-addins.ps1 first."
 }
-Copy-Dir $addinSource (Join-Path $Payload 'addins')
+Copy-Item -LiteralPath $addinSource -Destination (Join-Path $Payload 'addins') -Recurse -Force -ErrorAction Stop
 Write-Host "  [ok] add-ins" -ForegroundColor Green
 
 # --- PINNACLE hub + pack -----------------------------------------------------
-Write-Step 'Staging the PINNACLE hub'
-Copy-Dir (Join-Path $RepoRoot 'PINNACLE-MCP-HUB') (Join-Path $Payload 'hub') @('dist', 'sandbox', '.git') @('*.log', '.env', '.env.*')
-Copy-Dir (Join-Path $RepoRoot 'pack-aec') (Join-Path $Payload 'pack-aec')
+Write-Step 'Staging the verified PINNACLE hub release'
 $hubDist = Join-Path $RepoRoot 'PINNACLE-MCP-HUB\dist'
+$hubTarget = Join-Path $Payload 'hub'
+New-Item -ItemType Directory -Force -Path $hubTarget | Out-Null
 foreach ($asset in @('mcp-hub-0.1.4.tgz', 'pack-aec-0.1.4.tgz', 'latest.json')) {
     $source = Join-Path $hubDist $asset
-    if (Test-Path -LiteralPath $source) {
-        Copy-Item -LiteralPath $source -Destination (Join-Path $Payload 'hub') -Force
-    }
+    if (-not (Test-Path -LiteralPath $source)) { throw "Hub release asset not found: $source" }
+    Copy-Item -LiteralPath $source -Destination (Join-Path $hubTarget $asset) -Force
 }
-Write-Host "  [ok] hub + pack-aec" -ForegroundColor Green
+$latest = Get-Content -LiteralPath (Join-Path $hubTarget 'latest.json') -Raw | ConvertFrom-Json
+foreach ($pair in @(
+    @{ File = $latest.url; Hash = $latest.sha256 },
+    @{ File = $latest.packAec; Hash = $latest.packAecSha256 }
+)) {
+    $actual = (Get-FileHash -LiteralPath (Join-Path $hubTarget $pair.File) -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($actual -ne $pair.Hash) { throw "Hub asset checksum mismatch: $($pair.File)" }
+}
+
+$hubSanitizeRoot = Join-Path $Stage '_hub_sanitize'
+New-Item -ItemType Directory -Force -Path $hubSanitizeRoot | Out-Null
+foreach ($asset in @($latest.url, $latest.packAec)) {
+    $archivePath = Join-Path $hubTarget $asset
+    $extractRoot = Join-Path $hubSanitizeRoot ([System.IO.Path]::GetFileNameWithoutExtension($asset))
+    New-Item -ItemType Directory -Force -Path $extractRoot | Out-Null
+    & $Tar -xf $archivePath -C $extractRoot
+    if ($LASTEXITCODE -ne 0) { throw "Could not inspect hub asset: $asset" }
+    $packageRoot = Join-Path $extractRoot 'package'
+    $releaseJunk = Get-ChildItem -LiteralPath $packageRoot -Recurse -File -Force |
+        Where-Object { $_.Extension -in @('.md', '.map') -or $_.Name -in @('package-lock.json', '.npmrc') }
+    foreach ($file in $releaseJunk) { Remove-Item -LiteralPath $file.FullName -Force }
+    $docsRoot = Join-Path $packageRoot 'docs'
+    if (Test-Path -LiteralPath $docsRoot) { Remove-Item -LiteralPath $docsRoot -Recurse -Force }
+    Invoke-HarnessNode -Arguments @(
+        $TsxScript, $RuntimeScript, 'verify', $packageRoot,
+        $env:USERPROFILE, $RepoRoot, $env:TEMP
+    )
+    Push-Location -LiteralPath $extractRoot
+    try {
+        & $Tar -czf $archivePath package
+        if ($LASTEXITCODE -ne 0) { throw "Could not repack sanitized hub asset: $asset" }
+    }
+    finally { Pop-Location }
+}
+$latest.sha256 = (Get-FileHash -LiteralPath (Join-Path $hubTarget $latest.url) -Algorithm SHA256).Hash.ToLowerInvariant()
+$latest.packAecSha256 = (Get-FileHash -LiteralPath (Join-Path $hubTarget $latest.packAec) -Algorithm SHA256).Hash.ToLowerInvariant()
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+[System.IO.File]::WriteAllText((Join-Path $hubTarget 'latest.json'), (($latest | ConvertTo-Json -Depth 8) + "`r`n"), $utf8NoBom)
+Remove-Item -LiteralPath $hubSanitizeRoot -Recurse -Force
+Write-Host "  [ok] hub + pack-aec $($latest.version), sanitized release archives" -ForegroundColor Green
 
 # --- DSH web profile ---------------------------------------------------------
-# The profile is pure configuration: its bundles (@deepseek-ai/dsh-base and
-# @deepseek-ai/dsh-web-app) resolve from the shipped runtime, so no profile
-# node_modules are staged. These files are the dsh 0.2.2-rc.3 template.
-Write-Step 'Staging the DSH web profile'
+Write-Step 'Staging the complete portable DSH web profile'
+$profileModules = Join-Path $env:USERPROFILE '.dsh\profiles\web\node_modules'
 $profileTarget = Join-Path $Payload 'profile\web'
-New-Item -ItemType Directory -Force -Path $profileTarget | Out-Null
-$profilePackage = @'
-{
-  "name": "dsh-profile-web",
-  "private": true,
-  "dependencies": {},
-  "dsh": {
-    "profile": {
-      "bundles": [
-        "@deepseek-ai/dsh-base",
-        "@deepseek-ai/dsh-web-app"
-      ]
-    }
-  }
-}
-'@
-Set-Content -LiteralPath (Join-Path $profileTarget 'package.json') -Value $profilePackage -Encoding UTF8
-Set-Content -LiteralPath (Join-Path $profileTarget 'cordis.yml') -Value "# dsh profile root - an empty entry list. The tree is composed as patches:`r`n# each bundle in package.json's dsh.profile.bundles, then cordis.patch.yml, then any`r`n# --patch overlays. Edit cordis.patch.yml, not this file.`r`n[]" -Encoding UTF8
-Set-Content -LiteralPath (Join-Path $profileTarget 'cordis.patch.yml') -Value "# Your patch layer for this dsh profile, applied after every bundle layer:`r`n# a top-level YAML array of loader patch entries (id-targeted config`r`n# overrides, disables, and insert lists; ``!!js`` expressions allowed).`r`n[]" -Encoding UTF8
-Set-Content -LiteralPath (Join-Path $profileTarget 'pnpm-workspace.yaml') -Value "packages:`r`n  - .`r`n`r`nnodeLinker: hoisted`r`nautoInstallPeers: false" -Encoding UTF8
-Write-Host "  [ok] web profile template" -ForegroundColor Green
+if (-not (Test-Path -LiteralPath $profileModules)) { throw "Installed profile modules not found: $profileModules" }
+Invoke-HarnessNode -Arguments @(
+    $TsxScript, $RuntimeScript, 'profile', $profileModules, $profileTarget,
+    $env:USERPROFILE, $RepoRoot, $env:TEMP
+)
+$profileSize = [math]::Round(((Get-ChildItem -LiteralPath $profileTarget -Recurse -File | Measure-Object Length -Sum).Sum / 1MB), 1)
+Write-Host "  [ok] web profile ($profileSize MB, 7 bundles)" -ForegroundColor Green
 
 # --- Setup scripts + docs ----------------------------------------------------
 Write-Step 'Staging setup scripts and docs'
-Copy-Dir (Join-Path $RepoRoot 'setup') (Join-Path $Payload 'setup') @() @('*.log')
+Copy-Item -LiteralPath (Join-Path $RepoRoot 'setup') -Destination (Join-Path $Payload 'setup') -Recurse -Force -ErrorAction Stop
 Copy-Item -LiteralPath (Join-Path $RepoRoot 'setup.ps1') -Destination (Join-Path $Payload 'setup\setup.ps1') -Force
 foreach ($doc in @('README.md', 'LICENSE', 'PROJECT.md')) {
     $source = Join-Path $RepoRoot $doc
@@ -265,20 +298,34 @@ foreach ($doc in @('README.md', 'LICENSE', 'PROJECT.md')) {
 
 # --- Offline installer entrypoint -------------------------------------------
 Copy-Item -LiteralPath (Join-Path $Here 'allinone\install.ps1') -Destination (Join-Path $Stage 'install.ps1') -Force
+Copy-Item -LiteralPath (Join-Path $Here 'allinone\catalog.json') -Destination (Join-Path $Stage 'catalog.json') -Force
 
-# --- Secret hygiene ----------------------------------------------------------
-# Only real credential stores are dropped. Source files such as
-# node_modules\...\credentials.js and python\...\cacert.pem must stay.
-Write-Step 'Checking for secrets'
-$secretNamePattern = '^(\.env|\.env\..+|\.credentials\.ya?ml|credentials\.ya?ml|id_rsa|id_ed25519|.*\.pem|.*\.key|.*\.pfx|.*\.p12|service-account\.json|opencode\.json)$'
-$forbidden = Get-ChildItem -LiteralPath $Stage -Recurse -File -Force -ErrorAction SilentlyContinue |
-    Where-Object {
-        if ($_.FullName -match '\\node_modules\\|\\site-packages\\|\\payload\\python\\') { return $false }
-        return ($_.Name -match $secretNamePattern)
-    }
-if ($forbidden) {
-    $forbidden | ForEach-Object { Write-Host "  removing: $($_.FullName)" -ForegroundColor Yellow; Remove-Item -LiteralPath $_.FullName -Force }
+# Brand icon + logos (for the EXE, window, and footer)
+$BrandIcon = Join-Path $RepoRoot 'desktop-app\assets\app_icon.ico'
+if (Test-Path -LiteralPath $BrandIcon) {
+    Copy-Item -LiteralPath $BrandIcon -Destination (Join-Path $Stage 'app_icon.ico') -Force
+    Write-Host "  [ok] brand icon copied" -ForegroundColor Green
 }
+$FullLogo = Join-Path $RepoRoot 'desktop-app\assets\Pinnacle-Logo.png'
+if (Test-Path -LiteralPath $FullLogo) {
+    Copy-Item -LiteralPath $FullLogo -Destination (Join-Path $Stage 'full-logo.png') -Force
+    Write-Host "  [ok] full logo copied" -ForegroundColor Green
+}
+
+# --- Secret and portability hygiene ------------------------------------------
+Write-Step 'Checking for secrets and machine-specific paths'
+$secretNamePattern = '^(\.env(?:\..+)?|\.credentials\.ya?ml|credentials\.ya?ml|id_rsa|id_ed25519|.*\.key|.*\.pfx|.*\.p12|service-account\.json)$'
+$metadataNamePattern = '^(\.npmrc|\.modules\.yaml|\.pnpm-lock\.yaml|\.pnpm-workspace-state-v1\.json|package-lock\.json)$'
+$unwanted = Get-ChildItem -LiteralPath $Stage -Recurse -File -Force -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -match $secretNamePattern -or $_.Name -match $metadataNamePattern }
+foreach ($file in $unwanted) {
+    Write-Host "  removing: $($file.FullName)" -ForegroundColor Yellow
+    Remove-Item -LiteralPath $file.FullName -Force
+}
+Invoke-HarnessNode -Arguments @(
+    $TsxScript, $RuntimeScript, 'clean', $Stage,
+    $env:USERPROFILE, $RepoRoot, $env:TEMP
+)
 $stageMb = [math]::Round(((Get-ChildItem -LiteralPath $Stage -Recurse -File -Force | Measure-Object Length -Sum).Sum / 1MB), 1)
 Write-Host "  stage size: $stageMb MB" -ForegroundColor Green
 
@@ -289,15 +336,42 @@ if ($SkipCompress) {
 }
 
 # --- Compress + self-extracting EXE -----------------------------------------
-Write-Step 'Compiling the self-extracting stub'
+Write-Step 'Compiling the self-extracting stub (WPF modern UI)'
 $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if (-not (Test-Path -LiteralPath $csc)) { throw "The .NET Framework C# compiler was not found at $csc." }
-$stubSource = Join-Path $Here 'allinone\sfx\Program.cs'
-$stubExe = Join-Path $Here 'allinone\sfx\sfx-stub.exe'
+$stubSource1 = Join-Path $Here 'allinone\sfx-wpf\Program.cs'
+$stubSource2 = Join-Path $Here 'allinone\sfx-wpf\Engine.cs'
+$stubExe = Join-Path $Here 'allinone\sfx-wpf\sfx-stub-wpf.exe'
 $sevenZa = Join-Path $Here 'tools\7zip\app\7za.exe'
+$BrandIcon = Join-Path $RepoRoot 'desktop-app\assets\app_icon.ico'
+$CatalogJson = Join-Path $Here 'allinone\catalog.json'
 if (-not (Test-Path -LiteralPath $sevenZa)) { throw "7za.exe not found at $sevenZa." }
+if (-not (Test-Path -LiteralPath $CatalogJson)) { throw "catalog.json not found at $CatalogJson." }
 if (Test-Path -LiteralPath $stubExe) { Remove-Item -LiteralPath $stubExe -Force }
-& $csc /nologo /target:exe /platform:anycpu /optimize+ "/out:$stubExe" "/resource:$sevenZa,SevenZip" $stubSource
+
+$wpfPath = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\WPF'
+$fxPath  = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
+$cscArgs = @(
+    '/nologo', '/target:winexe', '/platform:anycpu', '/optimize+',
+    "/out:$stubExe",
+    "/reference:$wpfPath\PresentationFramework.dll",
+    "/reference:$wpfPath\PresentationCore.dll",
+    "/reference:$wpfPath\WindowsBase.dll",
+    "/reference:$fxPath\System.Xaml.dll",
+    "/resource:$sevenZa,SevenZip",
+    "/resource:$CatalogJson,PINNACLE.Installer.catalog.json"
+)
+if (Test-Path -LiteralPath $BrandIcon) {
+    $cscArgs += "/win32icon:$BrandIcon"
+    $cscArgs += "/resource:$BrandIcon,app_icon.ico"
+}
+if (Test-Path -LiteralPath $FullLogo) {
+    $cscArgs += "/resource:$FullLogo,PINNACLE.Installer.full-logo.png"
+}
+$cscArgs += $stubSource1
+$cscArgs += $stubSource2
+
+& $csc @cscArgs
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $stubExe)) { throw "Compiling the SFX stub failed ($LASTEXITCODE)." }
 Write-Host "  [ok] stub ($([math]::Round((Get-Item $stubExe).Length / 1KB, 0)) KB)" -ForegroundColor Green
 
@@ -306,6 +380,8 @@ $archive = Join-Path $Here 'allinone\payload.7z'
 if (Test-Path -LiteralPath $archive) { Remove-Item -LiteralPath $archive -Force }
 & $SevenZip a -t7z -m0=lzma2 -mx=5 -md=32m -mfb=64 -ms=on -mmt=on "$archive" "$Stage\*"
 if ($LASTEXITCODE -ne 0) { throw "7-Zip compression failed ($LASTEXITCODE)." }
+& $SevenZip t "$archive"
+if ($LASTEXITCODE -ne 0) { throw "7-Zip archive verification failed ($LASTEXITCODE)." }
 $archiveMb = [math]::Round((Get-Item -LiteralPath $archive).Length / 1MB, 1)
 Write-Host "  [ok] payload.7z: $archiveMb MB" -ForegroundColor Green
 
@@ -324,11 +400,29 @@ try {
 }
 finally { $output.Dispose() }
 
-$exeMb = [math]::Round((Get-Item -LiteralPath $OutputExe).Length / 1MB, 1)
+$exeFile = Get-Item -LiteralPath $OutputExe
+$expectedExeSize = (Get-Item -LiteralPath $stubExe).Length + (Get-Item -LiteralPath $archive).Length + 8
+if ($exeFile.Length -ne $expectedExeSize) {
+    throw "EXE structure mismatch: expected $expectedExeSize bytes, got $($exeFile.Length)."
+}
+$exeStream = [System.IO.File]::OpenRead($OutputExe)
+try {
+    $exeStream.Seek(-8, [System.IO.SeekOrigin]::End) | Out-Null
+    $trailerBytes = New-Object byte[] 8
+    if ($exeStream.Read($trailerBytes, 0, 8) -ne 8) { throw 'Could not read the EXE archive trailer.' }
+    $trailerLength = [BitConverter]::ToInt64($trailerBytes, 0)
+    if ($trailerLength -ne (Get-Item -LiteralPath $archive).Length) {
+        throw "EXE archive trailer mismatch: $trailerLength"
+    }
+}
+finally { $exeStream.Dispose() }
+$exeHash = (Get-FileHash -LiteralPath $OutputExe -Algorithm SHA256).Hash.ToLowerInvariant()
+$exeMb = [math]::Round($exeFile.Length / 1MB, 1)
 Write-Host ""
 Write-Host "==================================================================" -ForegroundColor Green
 Write-Host "  Build complete" -ForegroundColor Green
 Write-Host "==================================================================" -ForegroundColor Green
 Write-Host "  EXE:  $OutputExe"
 Write-Host "  Size: $exeMb MB"
+Write-Host "  SHA256: $exeHash"
 Write-Host ""

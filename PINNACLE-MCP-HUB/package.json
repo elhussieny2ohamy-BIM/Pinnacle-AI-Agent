@@ -1,6 +1,6 @@
 {
   "name": "@pinnacle/mcp-hub",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": true,
   "description": "Generic MCP hub for DeepSeek Harness with an AEC pack: discovery, supervision, write policy, backup, and a single control tool, plus a web client page (Modules and Doctor screens).",
   "type": "module",
