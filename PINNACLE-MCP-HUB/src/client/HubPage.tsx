@@ -46,16 +46,22 @@ type RemoteState<T> =
   | { readonly state: 'error'; readonly error: string }
   | { readonly state: 'ready'; readonly data: T }
 
-type WriteAction = 'enable' | 'disable' | 'probe'
-type Feedback = { readonly tone: 'success' | 'error'; readonly text: string }
-
 const PAGE_STYLE = {
-  display: 'grid',
+  display: 'flex',
+  flexDirection: 'column',
+  height: '100%',
+  boxSizing: 'border-box',
+  padding: '20px 20px 0',
   gap: 16,
-  maxWidth: 1120,
-  padding: 20,
   color: 'var(--dsw-alias-label-primary)',
   fontSize: 13,
+} as const
+
+const BODY_SCROLL_STYLE = {
+  flex: 1,
+  minHeight: 0,
+  overflowY: 'auto',
+  paddingBottom: 24,
 } as const
 
 const MUTED_STYLE = { color: 'var(--dsw-alias-label-secondary)' } as const
@@ -160,7 +166,7 @@ export function HubPage({ t, face }: HubPageProps): JSX.Element {
 
   return (
     <div className="pinnacle-hub-page" style={PAGE_STYLE}>
-      <header style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 }}>
+      <header style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, maxWidth: 1120, width: '100%', flexShrink: 0 }}>
         <div>
           <h2 style={{ margin: 0, fontSize: 20, fontWeight: 650 }}>{t('panel')}</h2>
           <p style={{ ...MUTED_STYLE, margin: '6px 0 0' }}>{t(tab === 'modules' ? 'modules.title' : 'doctor.title')}</p>
@@ -168,7 +174,7 @@ export function HubPage({ t, face }: HubPageProps): JSX.Element {
         <button type="button" onClick={() => void refreshAll()} style={BUTTON_STYLE}>{t('action.refresh')}</button>
       </header>
 
-      <div role="tablist" aria-label={t('panel')} style={{ display: 'flex', gap: 8, borderBottom: '1px solid var(--dsw-alias-border-l2)' }}>
+      <div role="tablist" aria-label={t('panel')} style={{ display: 'flex', gap: 8, borderBottom: '1px solid var(--dsw-alias-border-l2)', maxWidth: 1120, width: '100%', flexShrink: 0 }}>
         <button type="button" role="tab" aria-selected={tab === 'modules'} onClick={() => setTab('modules')} style={tabStyle(tab === 'modules')}>
           {t('modules.title')}
         </button>
@@ -177,11 +183,15 @@ export function HubPage({ t, face }: HubPageProps): JSX.Element {
         </button>
       </div>
 
-      {tab === 'modules' ? (
-        <ModulesScreen state={status} face={face} t={t} refresh={refreshAll} retry={refreshStatus} />
-      ) : (
-        <DoctorScreen state={doctor} t={t} retry={refreshDoctor} />
-      )}
+      <div style={BODY_SCROLL_STYLE}>
+        <div style={{ maxWidth: 1120 }}>
+          {tab === 'modules' ? (
+            <ModulesScreen state={status} face={face} t={t} refresh={refreshAll} retry={refreshStatus} />
+          ) : (
+            <DoctorScreen state={doctor} t={t} retry={refreshDoctor} />
+          )}
+        </div>
+      </div>
     </div>
   )
 }
@@ -199,33 +209,15 @@ function ModulesScreen({
   refresh: () => Promise<void>
   retry: () => Promise<void>
 }): JSX.Element {
-  const [pending, setPending] = useState<{ readonly id: string; readonly action: WriteAction } | null>(null)
   const [busy, setBusy] = useState(false)
-  const [feedback, setFeedback] = useState<Feedback | null>(null)
   const modules = state.state === 'ready' ? state.data.modules : []
 
-  const runPendingAction = async (): Promise<void> => {
-    if (pending === null || busy) return
-    const action = pending
-    setPending(null)
+  const runProbe = async (id: string): Promise<void> => {
     setBusy(true)
-    setFeedback(null)
     try {
-      if (action.action === 'probe') {
-        const outcome: ProbeOutcome = await face.probe(action.id)
-        setFeedback({
-          tone: outcome.ok ? 'success' : 'error',
-          text: outcome.ok
-            ? `${t('action.probeSucceeded')} Â· ${outcome.durationMs} ms`
-            : `${t('action.probeFailed')}: ${outcome.message ?? outcome.stage}`,
-        })
-      } else {
-        await face.setEnabled(action.id, action.action === 'enable')
-        setFeedback({ tone: 'success', text: t('feedback.completed') })
-      }
-      await refresh()
+      await face.probe(id)
     } catch (error) {
-      setFeedback({ tone: 'error', text: messageOf(error) })
+      // probe result handled by module status refresh
     } finally {
       setBusy(false)
     }
@@ -238,20 +230,6 @@ function ModulesScreen({
 
   return (
     <section aria-busy={busy} style={{ display: 'grid', gap: 12 }}>
-      {feedback !== null ? (
-        <div role="status" aria-live="polite" style={feedback.tone === 'error' ? errorStyle() : MUTED_STYLE}>{feedback.text}</div>
-      ) : null}
-
-      {pending !== null ? (
-        <div role="group" aria-label={t('action.confirm')} style={{ padding: 12, border: '1px solid var(--dsw-alias-state-warn-secondary)', borderRadius: 8, background: 'var(--dsw-alias-state-warn-tertiary)' }}>
-          <p style={{ margin: '0 0 10px' }}>{t(`confirm.${pending.action}`)} <strong>{pending.id}</strong></p>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <button type="button" disabled={busy} onClick={() => void runPendingAction()} style={BUTTON_STYLE}>{t('action.confirm')}</button>
-            <button type="button" disabled={busy} onClick={() => setPending(null)} style={BUTTON_STYLE}>{t('action.cancel')}</button>
-          </div>
-        </div>
-      ) : null}
-
       {modules.length === 0 ? <p style={MUTED_STYLE}>{t('modules.empty')}</p> : (
         <div style={TABLE_WRAP_STYLE}>
           <table style={TABLE_STYLE}>
@@ -267,12 +245,12 @@ function ModulesScreen({
                   </td>
                   <td style={CELL_STYLE}><span style={{ color: stateTone(module.state), fontWeight: 600 }}>{stateLabel(module.state, t)}</span></td>
                   <td style={CELL_STYLE}>
-                    <button type="button" disabled={busy || pending !== null} aria-label={`${module.state === 'connected' || module.state === 'starting' ? t('action.disable') : t('action.enable')} ${module.title}`} onClick={() => setPending({ id: module.id, action: module.state === 'connected' || module.state === 'starting' ? 'disable' : 'enable' })} style={BUTTON_STYLE}>
-                      {module.state === 'connected' || module.state === 'starting' ? t('action.disable') : t('action.enable')}
+                    <button type="button" disabled={busy} aria-label={`${module.state === 'disabled' ? t('action.on') : t('action.off')} ${module.title}`} onClick={async () => { await face.setEnabled(module.id, module.state === 'disabled'); await refresh(); }} style={BUTTON_STYLE}>
+                      {module.state === 'disabled' ? t('action.on') : t('action.off')}
                     </button>
                   </td>
                   <td style={CELL_STYLE}>
-                    <button type="button" disabled={busy || pending !== null || module.state === 'disabled'} aria-label={`${t('action.probe')} ${module.title}`} onClick={() => setPending({ id: module.id, action: 'probe' })} style={BUTTON_STYLE}>
+                    <button type="button" disabled={busy || module.state === 'disabled'} aria-label={`${t('action.probe')} ${module.title}`} onClick={() => void runProbe(module.id)} style={BUTTON_STYLE}>
                       {t('action.probe')}
                     </button>
                   </td>

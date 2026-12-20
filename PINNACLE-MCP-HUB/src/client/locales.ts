@@ -35,6 +35,8 @@ export type HubLocaleKey =
   | 'status.starting'
   | 'action.enable'
   | 'action.disable'
+  | 'action.on'
+  | 'action.off'
   | 'action.probe'
   | 'action.confirm'
   | 'action.cancel'
@@ -45,7 +47,6 @@ export type HubLocaleKey =
   | 'confirm.enable'
   | 'confirm.disable'
   | 'confirm.probe'
-  | 'feedback.completed'
   | 'loading'
   | 'capability.tool'
   | 'capability.file'
@@ -83,6 +84,8 @@ export const en: Record<HubLocaleKey, string> = {
   'status.starting': 'Starting',
   'action.enable': 'Enable',
   'action.disable': 'Disable',
+  'action.on': 'ON',
+  'action.off': 'OFF',
   'action.probe': 'Probe',
   'action.confirm': 'Confirm',
   'action.cancel': 'Cancel',
@@ -93,7 +96,6 @@ export const en: Record<HubLocaleKey, string> = {
   'confirm.enable': 'Enable this module?',
   'confirm.disable': 'Disable this module?',
   'confirm.probe': 'Run a connection probe for this module?',
-  'feedback.completed': 'Action completed.',
   loading: 'Loadingâ€¦',
   'capability.tool': 'MCP save tool',
   'capability.file': 'File copy (app closed)',
@@ -132,6 +134,8 @@ export const ar: Record<HubLocaleKey, string> = {
   'status.starting': 'Ø¬Ø§Ø±Ù Ø§Ù„ØªØ´ØºÙŠÙ„',
   'action.enable': 'ØªÙØ¹ÙŠÙ„',
   'action.disable': 'Ø¥ÙŠÙ‚Ø§Ù',
+  'action.on': 'ÙØ¥Ø§Ù„Ø©',
+  'action.off': 'Ø¥Ø§ÙˆÙ',
   'action.probe': 'ÙØ­Øµ',
   'action.confirm': 'ØªØ£ÙƒÙŠØ¯',
   'action.cancel': 'Ø¥Ù„ØºØ§Ø¡',
@@ -142,7 +146,6 @@ export const ar: Record<HubLocaleKey, string> = {
   'confirm.enable': 'Ù‡Ù„ ØªØ±ÙŠØ¯ ØªÙØ¹ÙŠÙ„ Ù‡Ø°Ù‡ Ø§Ù„ÙˆØ­Ø¯Ø©ØŸ',
   'confirm.disable': 'Ù‡Ù„ ØªØ±ÙŠØ¯ Ø¥ÙŠÙ‚Ø§Ù Ù‡Ø°Ù‡ Ø§Ù„ÙˆØ­Ø¯Ø©ØŸ',
   'confirm.probe': 'Ù‡Ù„ ØªØ±ÙŠØ¯ ÙØ­Øµ Ø§ØªØµØ§Ù„ Ù‡Ø°Ù‡ Ø§Ù„ÙˆØ­Ø¯Ø©ØŸ',
-  'feedback.completed': 'Ø§ÙƒØªÙ…Ù„ Ø§Ù„Ø¥Ø¬Ø±Ø§Ø¡.',
   loading: 'Ø¬Ø§Ø±Ù Ø§Ù„ØªØ­Ù…ÙŠÙ„â€¦',
   'capability.tool': 'Ø£Ø¯Ø§Ø© Ø­ÙØ¸ MCP',
   'capability.file': 'Ù†Ø³Ø® Ø§Ù„Ù…Ù„Ù (Ø§Ù„ØªØ·Ø¨ÙŠÙ‚ Ù…ØºÙ„Ù‚)',

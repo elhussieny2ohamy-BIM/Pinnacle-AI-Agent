@@ -55,6 +55,8 @@ window.__ModuleLoader__.load({
 			"status.starting": "Starting",
 			"action.enable": "Enable",
 			"action.disable": "Disable",
+			"action.on": "ON",
+			"action.off": "OFF",
 			"action.probe": "Probe",
 			"action.confirm": "Confirm",
 			"action.cancel": "Cancel",
@@ -65,7 +67,6 @@ window.__ModuleLoader__.load({
 			"confirm.enable": "Enable this module?",
 			"confirm.disable": "Disable this module?",
 			"confirm.probe": "Run a connection probe for this module?",
-			"feedback.completed": "Action completed.",
 			loading: "Loadingâ€¦",
 			"capability.tool": "MCP save tool",
 			"capability.file": "File copy (app closed)",
@@ -103,6 +104,8 @@ window.__ModuleLoader__.load({
 			"status.starting": "Ø¬Ø§Ø±Ù Ø§Ù„ØªØ´ØºÙŠÙ„",
 			"action.enable": "ØªÙØ¹ÙŠÙ„",
 			"action.disable": "Ø¥ÙŠÙ‚Ø§Ù",
+			"action.on": "ÙØ¥Ø§Ù„Ø©",
+			"action.off": "Ø¥Ø§ÙˆÙ",
 			"action.probe": "ÙØ­Øµ",
 			"action.confirm": "ØªØ£ÙƒÙŠØ¯",
 			"action.cancel": "Ø¥Ù„ØºØ§Ø¡",
@@ -113,7 +116,6 @@ window.__ModuleLoader__.load({
 			"confirm.enable": "Ù‡Ù„ ØªØ±ÙŠØ¯ ØªÙØ¹ÙŠÙ„ Ù‡Ø°Ù‡ Ø§Ù„ÙˆØ­Ø¯Ø©ØŸ",
 			"confirm.disable": "Ù‡Ù„ ØªØ±ÙŠØ¯ Ø¥ÙŠÙ‚Ø§Ù Ù‡Ø°Ù‡ Ø§Ù„ÙˆØ­Ø¯Ø©ØŸ",
 			"confirm.probe": "Ù‡Ù„ ØªØ±ÙŠØ¯ ÙØ­Øµ Ø§ØªØµØ§Ù„ Ù‡Ø°Ù‡ Ø§Ù„ÙˆØ­Ø¯Ø©ØŸ",
-			"feedback.completed": "Ø§ÙƒØªÙ…Ù„ Ø§Ù„Ø¥Ø¬Ø±Ø§Ø¡.",
 			loading: "Ø¬Ø§Ø±Ù Ø§Ù„ØªØ­Ù…ÙŠÙ„â€¦",
 			"capability.tool": "Ø£Ø¯Ø§Ø© Ø­ÙØ¸ MCP",
 			"capability.file": "Ù†Ø³Ø® Ø§Ù„Ù…Ù„Ù (Ø§Ù„ØªØ·Ø¨ÙŠÙ‚ Ù…ØºÙ„Ù‚)",
@@ -155,12 +157,20 @@ window.__ModuleLoader__.load({
 			});
 		}
 		const PAGE_STYLE = {
-			display: "grid",
+			display: "flex",
+			flexDirection: "column",
+			height: "100%",
+			boxSizing: "border-box",
+			padding: "20px 20px 0",
 			gap: 16,
-			maxWidth: 1120,
-			padding: 20,
 			color: "var(--dsw-alias-label-primary)",
 			fontSize: 13
+		};
+		const BODY_SCROLL_STYLE = {
+			flex: 1,
+			minHeight: 0,
+			overflowY: "auto",
+			paddingBottom: 24
 		};
 		const MUTED_STYLE = { color: "var(--dsw-alias-label-secondary)" };
 		const TABLE_WRAP_STYLE = {
@@ -289,7 +299,10 @@ window.__ModuleLoader__.load({
 							display: "flex",
 							alignItems: "flex-start",
 							justifyContent: "space-between",
-							gap: 12
+							gap: 12,
+							maxWidth: 1120,
+							width: "100%",
+							flexShrink: 0
 						},
 						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("h2", {
 							style: {
@@ -317,7 +330,10 @@ window.__ModuleLoader__.load({
 						style: {
 							display: "flex",
 							gap: 8,
-							borderBottom: "1px solid var(--dsw-alias-border-l2)"
+							borderBottom: "1px solid var(--dsw-alias-border-l2)",
+							maxWidth: 1120,
+							width: "100%",
+							flexShrink: 0
 						},
 						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
 							type: "button",
@@ -335,46 +351,39 @@ window.__ModuleLoader__.load({
 							children: t("doctor.title")
 						})]
 					}),
-					tab === "modules" ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(ModulesScreen, {
-						state: status,
-						face,
-						t,
-						refresh: refreshAll,
-						retry: refreshStatus
-					}) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)(DoctorScreen, {
-						state: doctor,
-						t,
-						retry: refreshDoctor
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+						style: BODY_SCROLL_STYLE,
+						children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+							style: { maxWidth: 1120 },
+							children: tab === "modules" ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(ModulesScreen, {
+								state: status,
+								face,
+								t,
+								refresh: refreshAll,
+								retry: refreshStatus
+							}) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)(DoctorScreen, {
+								state: doctor,
+								t,
+								retry: refreshDoctor
+							})
+						})
 					})
 				]
 			});
 		}
 		function ModulesScreen({ state, face, t, refresh, retry }) {
-			const [pending, setPending] = (0, react.useState)(null);
 			const [busy, setBusy] = (0, react.useState)(false);
 			const [feedback, setFeedback] = (0, react.useState)(null);
 			const modules = state.state === "ready" ? state.data.modules : [];
-			const runPendingAction = async () => {
-				if (pending === null || busy) return;
-				const action = pending;
-				setPending(null);
+			const runProbe = async (id) => {
 				setBusy(true);
 				setFeedback(null);
 				try {
-					if (action.action === "probe") {
-						const outcome = await face.probe(action.id);
-						setFeedback({
-							tone: outcome.ok ? "success" : "error",
-							text: outcome.ok ? `${t("action.probeSucceeded")} Â· ${outcome.durationMs} ms` : `${t("action.probeFailed")}: ${outcome.message ?? outcome.stage}`
-						});
-					} else {
-						await face.setEnabled(action.id, action.action === "enable");
-						setFeedback({
-							tone: "success",
-							text: t("feedback.completed")
-						});
-					}
-					await refresh();
+					const outcome = await face.probe(id);
+					setFeedback({
+						tone: outcome.ok ? "success" : "error",
+						text: outcome.ok ? `${t("action.probeSucceeded")} Â· ${outcome.durationMs} ms` : `${t("action.probeFailed")}: ${outcome.message ?? outcome.stage}`
+					});
 				} catch (error) {
 					setFeedback({
 						tone: "error",
@@ -400,119 +409,77 @@ window.__ModuleLoader__.load({
 					display: "grid",
 					gap: 12
 				},
-				children: [
-					feedback !== null ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
-						role: "status",
-						"aria-live": "polite",
-						style: feedback.tone === "error" ? errorStyle() : MUTED_STYLE,
-						children: feedback.text
-					}) : null,
-					pending !== null ? /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-						role: "group",
-						"aria-label": t("action.confirm"),
-						style: {
-							padding: 12,
-							border: "1px solid var(--dsw-alias-state-warn-secondary)",
-							borderRadius: 8,
-							background: "var(--dsw-alias-state-warn-tertiary)"
-						},
-						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("p", {
-							style: { margin: "0 0 10px" },
-							children: [
-								t(`confirm.${pending.action}`),
-								" ",
-								/* @__PURE__ */ (0, react_jsx_runtime.jsx)("strong", { children: pending.id })
-							]
-						}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-							style: {
-								display: "flex",
-								gap: 8
-							},
-							children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
-								type: "button",
-								disabled: busy,
-								onClick: () => void runPendingAction(),
-								style: BUTTON_STYLE,
-								children: t("action.confirm")
-							}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
-								type: "button",
-								disabled: busy,
-								onClick: () => setPending(null),
-								style: BUTTON_STYLE,
-								children: t("action.cancel")
-							})]
-						})]
-					}) : null,
-					modules.length === 0 ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
-						style: MUTED_STYLE,
-						children: t("modules.empty")
-					}) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
-						style: TABLE_WRAP_STYLE,
-						children: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("table", {
-							style: TABLE_STYLE,
-							children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("thead", { children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("tr", { children: [
-								t("modules.title"),
-								t("modules.state"),
-								t("modules.toggle"),
-								t("modules.probe")
-							].map((label) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)("th", {
-								scope: "col",
-								style: HEADER_CELL_STYLE,
-								children: label
-							}, label)) }) }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("tbody", { children: modules.map((module) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("tr", { children: [
-								/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("td", {
-									style: CELL_STYLE,
-									children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("strong", { children: module.title }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
-										style: {
-											...MUTED_STYLE,
-											marginTop: 3,
-											overflowWrap: "anywhere"
-										},
-										children: module.detail
-									})]
-								}),
-								/* @__PURE__ */ (0, react_jsx_runtime.jsx)("td", {
-									style: CELL_STYLE,
-									children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-										style: {
-											color: stateTone(module.state),
-											fontWeight: 600
-										},
-										children: stateLabel(module.state, t)
-									})
-								}),
-								/* @__PURE__ */ (0, react_jsx_runtime.jsx)("td", {
-									style: CELL_STYLE,
-									children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
-										type: "button",
-										disabled: busy || pending !== null,
-										"aria-label": `${module.state === "connected" || module.state === "starting" ? t("action.disable") : t("action.enable")} ${module.title}`,
-										onClick: () => setPending({
-											id: module.id,
-											action: module.state === "connected" || module.state === "starting" ? "disable" : "enable"
-										}),
-										style: BUTTON_STYLE,
-										children: module.state === "connected" || module.state === "starting" ? t("action.disable") : t("action.enable")
-									})
-								}),
-								/* @__PURE__ */ (0, react_jsx_runtime.jsx)("td", {
-									style: CELL_STYLE,
-									children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
-										type: "button",
-										disabled: busy || pending !== null || module.state === "disabled",
-										"aria-label": `${t("action.probe")} ${module.title}`,
-										onClick: () => setPending({
-											id: module.id,
-											action: "probe"
-										}),
-										style: BUTTON_STYLE,
-										children: t("action.probe")
-									})
+				children: [feedback !== null ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+					role: "status",
+					"aria-live": "polite",
+					style: feedback.tone === "error" ? errorStyle() : MUTED_STYLE,
+					children: feedback.text
+				}) : null, modules.length === 0 ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+					style: MUTED_STYLE,
+					children: t("modules.empty")
+				}) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+					style: TABLE_WRAP_STYLE,
+					children: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("table", {
+						style: TABLE_STYLE,
+						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("thead", { children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("tr", { children: [
+							t("modules.title"),
+							t("modules.state"),
+							t("modules.toggle"),
+							t("modules.probe")
+						].map((label) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)("th", {
+							scope: "col",
+							style: HEADER_CELL_STYLE,
+							children: label
+						}, label)) }) }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("tbody", { children: modules.map((module) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("tr", { children: [
+							/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("td", {
+								style: CELL_STYLE,
+								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("strong", { children: module.title }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+									style: {
+										...MUTED_STYLE,
+										marginTop: 3,
+										overflowWrap: "anywhere"
+									},
+									children: module.detail
+								})]
+							}),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("td", {
+								style: CELL_STYLE,
+								children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+									style: {
+										color: stateTone(module.state),
+										fontWeight: 600
+									},
+									children: stateLabel(module.state, t)
 								})
-							] }, module.id)) })]
-						})
+							}),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("td", {
+								style: CELL_STYLE,
+								children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+									type: "button",
+									disabled: busy,
+									"aria-label": `${module.state === "disabled" ? t("action.on") : t("action.off")} ${module.title}`,
+									onClick: async () => {
+										await face.setEnabled(module.id, module.state === "disabled");
+										await refresh();
+									},
+									style: BUTTON_STYLE,
+									children: module.state === "disabled" ? t("action.on") : t("action.off")
+								})
+							}),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("td", {
+								style: CELL_STYLE,
+								children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+									type: "button",
+									disabled: busy || module.state === "disabled",
+									"aria-label": `${t("action.probe")} ${module.title}`,
+									onClick: () => void runProbe(module.id),
+									style: BUTTON_STYLE,
+									children: t("action.probe")
+								})
+							})
+						] }, module.id)) })]
 					})
-				]
+				})]
 			});
 		}
 		function DoctorScreen({ state, t, retry }) {
