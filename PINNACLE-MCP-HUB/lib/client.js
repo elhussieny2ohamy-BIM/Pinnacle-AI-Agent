@@ -28,7 +28,7 @@ window.__ModuleLoader__.load({
 		}
 		// src/client/locales.ts
 		const en = {
-			panel: "PINNACLE MCP",
+			panel: "PINNACLE AI AGENT",
 			"modules.title": "Modules",
 			"modules.state": "State",
 			"modules.toggle": "Toggle",
@@ -77,7 +77,7 @@ window.__ModuleLoader__.load({
 			"issue.lastSnapshotFailed": "Last snapshot failed"
 		};
 		const ar = {
-			panel: "PINNACLE MCP",
+			panel: "PINNACLE AI AGENT",
 			"modules.title": "Ø§Ù„ÙˆØ­Ø¯Ø§Øª",
 			"modules.state": "Ø§Ù„Ø­Ø§Ù„Ø©",
 			"modules.toggle": "ØªÙØ¹ÙŠÙ„/Ø¥ÙŠÙ‚Ø§Ù",
@@ -373,23 +373,12 @@ window.__ModuleLoader__.load({
 		}
 		function ModulesScreen({ state, face, t, refresh, retry }) {
 			const [busy, setBusy] = (0, react.useState)(false);
-			const [feedback, setFeedback] = (0, react.useState)(null);
 			const modules = state.state === "ready" ? state.data.modules : [];
 			const runProbe = async (id) => {
 				setBusy(true);
-				setFeedback(null);
 				try {
-					const outcome = await face.probe(id);
-					setFeedback({
-						tone: outcome.ok ? "success" : "error",
-						text: outcome.ok ? `${t("action.probeSucceeded")} Â· ${outcome.durationMs} ms` : `${t("action.probeFailed")}: ${outcome.message ?? outcome.stage}`
-					});
-				} catch (error) {
-					setFeedback({
-						tone: "error",
-						text: messageOf(error)
-					});
-				} finally {
+					await face.probe(id);
+				} catch (error) {} finally {
 					setBusy(false);
 				}
 			};
@@ -403,18 +392,13 @@ window.__ModuleLoader__.load({
 				t,
 				retry
 			});
-			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("section", {
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsx)("section", {
 				"aria-busy": busy,
 				style: {
 					display: "grid",
 					gap: 12
 				},
-				children: [feedback !== null ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
-					role: "status",
-					"aria-live": "polite",
-					style: feedback.tone === "error" ? errorStyle() : MUTED_STYLE,
-					children: feedback.text
-				}) : null, modules.length === 0 ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+				children: modules.length === 0 ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
 					style: MUTED_STYLE,
 					children: t("modules.empty")
 				}) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
@@ -479,7 +463,7 @@ window.__ModuleLoader__.load({
 							})
 						] }, module.id)) })]
 					})
-				})]
+				})
 			});
 		}
 		function DoctorScreen({ state, t, retry }) {

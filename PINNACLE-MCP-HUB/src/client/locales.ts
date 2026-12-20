@@ -57,7 +57,7 @@ export type HubLocaleKey =
   | 'issue.lastSnapshotFailed'
 
 export const en: Record<HubLocaleKey, string> = {
-  panel: 'PINNACLE MCP',
+  panel: 'PINNACLE AI AGENT',
   'modules.title': 'Modules',
   'modules.state': 'State',
   'modules.toggle': 'Toggle',
@@ -107,7 +107,7 @@ export const en: Record<HubLocaleKey, string> = {
 }
 
 export const ar: Record<HubLocaleKey, string> = {
-  panel: 'PINNACLE MCP',
+  panel: 'PINNACLE AI AGENT',
   'modules.title': 'Ø§Ù„ÙˆØ­Ø¯Ø§Øª',
   'modules.state': 'Ø§Ù„Ø­Ø§Ù„Ø©',
   'modules.toggle': 'ØªÙØ¹ÙŠÙ„/Ø¥ÙŠÙ‚Ø§Ù',
